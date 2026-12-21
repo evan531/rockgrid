@@ -259,5 +259,27 @@ def run(
     _run_render(workspace_dir=workspace_dir, bpm=bpm)
 
 
+@app.command()
+def ui(
+    host: str = typer.Option("127.0.0.1", "--host", help="Host interface to bind."),
+    port: int = typer.Option(7860, "--port", help="Port to serve the web UI on."),
+    no_browser: bool = typer.Option(
+        False, "--no-browser", help="Do not automatically open the web browser."
+    ),
+) -> None:
+    """Launch the local rockgrid web UI in your browser."""
+    import threading
+    import webbrowser
+
+    import uvicorn
+
+    url = f"http://{host}:{port}"
+    typer.secho(f"Starting rockgrid web UI at {url}", fg=typer.colors.GREEN)
+    if not no_browser and host in {"127.0.0.1", "localhost"}:
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+
+    uvicorn.run("rockgrid.web.app:app", host=host, port=port, reload=False)
+
+
 if __name__ == "__main__":
     app()

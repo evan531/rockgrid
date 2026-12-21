@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>rockgrid — Classic Rock Stem Quantizer</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <div>
+          <h1>rockgrid</h1>
+          <p class="subtitle">Variable-tempo classic rock &rarr; steady-BPM DAW stems</p>
+        </div>
+      </div>
+      <div class="status-pills" id="health-pills">
+        <span class="pill pill-muted" id="pill-device">Checking system...</span>
+      </div>
+    </header>
+
+    <main class="main-grid">
+      <!-- STEP 1: UPLOAD & ANALYZE -->
+      <section class="card" id="upload-section">
+        <div class="card-header">
+          <span class="step-badge">1</span>
+          <div>
+            <h2>Upload &amp; Analyze</h2>
+            <p class="muted">Separates 4 stems with Demucs, detects downbeats with beat_this, and builds a click-track preview.</p>
+          </div>
+        </div>
+
+        <form id="analyze-form">
+          <div class="dropzone" id="dropzone" tabindex="0">
+            <input type="file" id="audio-file" accept=".wav,.mp3,.flac,.ogg,.m4a,.aac,.aiff,.aif" hidden />
+            <div class="dropzone-content">
+              <div class="dropzone-icon">&#9835;</div>
+              <p class="dropzone-title" id="file-label">Drop an audio file here or <span class="link-text">browse</span></p>
+              <p class="dropzone-hint" id="file-meta">WAV, MP3, FLAC, OGG, M4A &bull; Max <span id="max-mb">60</span> MB</p>
+            </div>
+          </div>
+
+          <div class="controls-row">
+            <label class="field">
+              <span>Target BPM <small class="muted">(blank = auto median)</small></span>
+              <input type="number" id="input-bpm" step="0.1" min="20" max="300" placeholder="Auto" />
+            </label>
+
+            <label class="checkbox-field">
+              <input type="checkbox" id="input-track-drums" />
+              <span>
+                <strong>Track drums stem</strong>
+                <small class="muted">Run beat_this on isolated drums.wav (best for dense mixes)</small>
+              </span>
+            </label>
+
+            <button type="submit" class="btn btn-primary" id="btn-analyze" disabled>
+              Analyze Track
+            </button>
+          </div>
+        </form>
+
+        <div class="alert alert-error hidden" id="error-banner"></div>
+
+        <!-- PROGRESS BAR -->
+        <div class="progress-panel hidden" id="progress-panel">
+          <div class="progress-header">
+            <span id="progress-stage">Queued...</span>
+            <span id="progress-pct">0%</span>
+          </div>
+          <div class="progress-track">
+            <div class="progress-fill" id="progress-fill" style="width: 0%"></div>
+          </div>
+          <p class="muted progress-note">Demucs separation takes ~1&ndash;3 min on CPU (or ~15s on GPU). Keep this tab open.</p>
+        </div>
+      </section>
+
+      <!-- STEP 2: AUDIT & BEATMAP EDITOR -->
+      <section class="card hidden" id="editor-section">
+        <div class="card-header space-between">
+          <div class="header-left">
+            <span class="step-badge">2</span>
+            <div>
+              <h2 id="editor-track-title">Audit &amp; Beatmap</h2>
+              <p class="muted">Play the warped click preview, toggle rubato bars off, or fix 2/4 &amp; 3/4 measures before rendering.</p>
+            </div>
+          </div>
+          <div class="header-actions">
+            <button type="button" class="btn btn-secondary" id="btn-save-preview">Save &amp; Update Preview</button>
+            <button type="button" class="btn btn-primary" id="btn-render">Render All 4 Stems</button>
+          </div>
+        </div>
+
+        <!-- STATS + TARGET BPM -->
+        <div class="stats-bar">
+          <div class="stat-box">
+            <span class="stat-label">Detected Median</span>
+            <strong class="stat-value" id="stat-median">&mdash;</strong>
+          </div>
+          <div class="stat-box">
+            <label class="stat-label" for="editor-bpm">Target BPM</label>
+            <input type="number" id="editor-bpm" class="inline-bpm-input" step="0.1" min="20" max="300" />
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Bars Detected</span>
+            <strong class="stat-value" id="stat-bars">&mdash;</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Flagged Rubato</span>
+            <strong class="stat-value amber" id="stat-flagged">&mdash;</strong>
+          </div>
+          <div class="stat-box">
+            <span class="stat-label">Bar 1 Pre-roll</span>
+            <strong class="stat-value" id="stat-preroll">&mdash;</strong>
+          </div>
+        </div>
+
+        <!-- WAVEFORM + AUDIO PLAYER -->
+        <div class="waveform-card">
+          <div class="transport-row">
+            <button type="button" class="btn btn-icon" id="btn-play" title="Play / Pause preview click track">&#9654;</button>
+            <span class="time-readout" id="time-readout">0:00.0 / 0:00.0</span>
+            <div class="legend">
+              <span><i class="swatch swatch-cyan"></i> Warped downbeat</span>
+              <span><i class="swatch swatch-amber"></i> Unwarped / rubato</span>
+            </div>
+          </div>
+          <canvas id="waveform-canvas" height="120"></canvas>
+          <audio id="preview-audio" preload="auto"></audio>
+        </div>
+
+        <!-- BAR TABLE -->
+        <div class="table-toolbar">
+          <h3>Bar Grid</h3>
+          <div class="table-hint muted">Click any row to jump playback to that bar.</div>
+        </div>
+        <div class="table-wrap">
+          <table class="bar-table">
+            <thead>
+              <tr>
+                <th>Bar</th>
+                <th>Start (sec)</th>
+                <th>Beats</th>
+                <th>Local BPM</th>
+                <th>Status</th>
+                <th>Warp</th>
+              </tr>
+            </thead>
+            <tbody id="bars-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- STEP 3: DOWNLOAD STEMS -->
+      <section class="card hidden" id="download-section">
+        <div class="card-header space-between">
+          <div class="header-left">
+            <span class="step-badge step-done">&#10003;</span>
+            <div>
+              <h2>DAW-Ready Stems</h2>
+              <p class="muted" id="render-summary">All 4 stems warped with identical sample lengths using Rubber Band R3.</p>
+            </div>
+          </div>
+          <a class="btn btn-primary" id="btn-download-zip" href="#" download>Download All 4 Stems (.ZIP)</a>
+        </div>
+
+        <div class="stems-grid" id="stems-grid"></div>
+
+        <div class="daw-tip">
+          <strong>DAW Import Tip (FL Studio / Ableton):</strong>
+          Set your project tempo to the rendered BPM, turn <strong>off</strong> clip auto-stretch/warp (in FL Studio: keep Playlist <em>Stretch</em> <code>Shift+M</code> off and clip <em>TIME</em> set to <code>(none)</code>), and align all 4 stems together so Bar 1 hits the grid.
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer muted">
+      <span>Powered by Demucs (htdemucs) &bull; beat_this &bull; Rubber Band R3</span>
+    </footer>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
